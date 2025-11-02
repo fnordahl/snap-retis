@@ -1,0 +1,89 @@
+name: retis
+base: core24
+adopt-info: retis
+summary: Trace filtered packets in the Linux networking stack, using eBPF probes.
+description: |
+  Tracing (filtered) packets in the [Linux](https://kernel.org) networking stack,
+  using [eBPF](https://ebpf.io) probes and interfacing with control and data paths
+  such as [OvS](https://www.openvswitch.org) or [Netfilter](https://netfilter.org).
+
+  Visit the [online documentation](https://retis.readthedocs.io) for more
+  details, or run `retis --help` and `retis <command> --help`.
+
+  Snap specific installation instructions.
+
+  The following snap interfaces must be connected after install:
+  - home
+  - system-observe
+  - system-trace
+  - kernel-module-observe
+  - hardware-observe
+  - sys-kernel-btf
+
+  Retis might attempt to read symbols from built code as part of normal
+  operation, in order to allow it to do that ensure code is placed in the
+  home directory of the user executing retis (e.g. under /root/).
+
+grade: devel
+confinement: strict
+
+layout:
+  /usr/share/retis:
+    symlink: $SNAP/usr/share/retis
+
+plugs:
+  sys-kernel-btf:
+    interface: system-files
+    read:
+    - /sys/kernel/btf
+
+apps:
+  retis:
+    command: retis
+    plugs:
+      # retis needs to load symbols from built code typically located
+      # in the users home directory.
+      - home
+      # perfmon and access to /proc/kallsyms
+      - system-observe
+      # ptrace, /sys/kernel/tracing
+      - system-trace
+      # for extended contents in /proc/kallsyms
+      - kernel-module-observe
+      # for CAP_SYS_ADMIN which implies CAP_BPF
+      - hardware-observe
+      # there is currently no builtin interface for access to /sys/kernel/btf
+      - sys-kernel-btf
+
+parts:
+  retis:
+    source: https://github.com/retis-org/retis.git
+    source-type: git
+    source-tag: v1.6.3
+    plugin: rust
+    build-environment:
+      - CPATH: /usr/include/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+    build-packages:
+      - clang
+      - jq
+      - libelf-dev
+      - libpcap-dev
+      - llvm
+      - pkgconf
+      - python3-dev
+    stage-packages:
+      - libibverbs1
+      - libpcap0.8t64
+      - libpython3.12t64
+    override-build: |
+      craftctl set version=$(git -C $CRAFT_PART_SRC describe \
+                                 --always \
+                                 --contains \
+                                 --dirty \
+                                 --abbrev=10 | sed -e 's/^v//')
+
+      make ebpf
+      craftctl default
+
+      mkdir -p $CRAFT_PART_INSTALL/usr/share/retis
+      cp -pR retis/profiles $CRAFT_PART_INSTALL/usr/share/retis/
